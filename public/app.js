@@ -1,14 +1,278 @@
-const $ = s => document.querySelector(s); const jobsEl = $('#jobList'); let recorder, chunks=[], recordTimer;
-const seed=[{client:'Ramesh Kumar',task:'AC repair & service',when:'10:00 AM · Today',amount:'₹500 advance received',tone:'lime'},{client:'Meera Apartments',task:'Fan installation',when:'2:30 PM · Today',amount:'₹1,200 pending'},{client:'Sanjay Electronics',task:'Pickup spare parts',when:'5:30 PM · Today',amount:'No payment due'}];
-let jobs=JSON.parse(localStorage.getItem('kaamsathi-jobs')||'null')||seed;
-function renderJobs(){jobsEl.innerHTML=jobs.map(j=>`<article class="job"><small>${j.when}</small><h3>${j.client}</h3><p>${j.task}</p><b>${j.amount}</b></article>`).join('');$('#jobCount').textContent=jobs.length;}
-function extract(text){const clean=text.replace(/\s+/g,' ').trim(),lower=clean.toLowerCase();const titled=(clean.match(/(?:to|for|with)\s+((?:Dr\.?|Doctor)\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/i)||[])[1];const namedFor=(clean.match(/(?:to|for|with)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/)||[])[1];const possessive=(clean.match(/([A-Z][a-z]+(?:\s+(?:ji|Kumar|Sharma|Singh))?)(?=\s+(?:ke|ki|ko|ka|ghar|office)\b)/)||[])[1];const client=(titled||namedFor||possessive||'New client').replace(/^Doctor\s+/i,'Dr. ');const taskMatch=[[/\b(present|presentation)\b/i,'Presentation'],[/\bac repair\b/i,'AC repair'],[/\b(repair|service)\b/i,'Repair & service'],[/\binstallation\b/i,'Installation'],[/\bplumbing\b/i,'Plumbing'],[/\belectrician\b/i,'Electrical work'],[/\bdelivery\b/i,'Delivery'],[/\bcleaning\b/i,'Cleaning']].find(([re])=>re.test(lower));const task=taskMatch?taskMatch[1]:'Work';const amount=(clean.match(/(?:₹|rs\.?|rupees?|advance|payment)\s*(\d+[\d,]*)/i)||clean.match(/(\d+[\d,]*)\s*(?:rupees?|rs\.?)/i)||[])[1];const numericTime=(clean.match(/(\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?|baje))/i)||[])[1];const words={one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12};const wordTime=(lower.match(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(a\.?m\.?|p\.?m\.?)/i)||[]);const time=numericTime||(wordTime[1]?`${words[wordTime[1].toLowerCase()]} ${wordTime[2].replace(/\./g,'').toUpperCase()}`:'Time to confirm');const day=/\btomorrow\b/i.test(clean)?'Tomorrow':'Upcoming';return {client,task,when:`${time} · ${day}`,amount:amount?`₹${amount} recorded`:'Payment to confirm',transcript:clean};}
-function jobCard(j){return `<div class="jobCard"><span class="tag">JOB SAVED</span><button class="speak" aria-label="Read job summary">◖ Listen</button><h3>${j.task}</h3><p><b>Person / client:</b> ${j.client}</p><p><b>When:</b> ${j.when}</p><p class="money">${j.amount}</p></div>`}
-function showResult(j){$('#result').innerHTML=`<div class="sectionHead"><div><p class="eyebrow">YOUR WORK, ORGANISED</p><h2>Here’s what I heard</h2></div><span class="spark">✦</span></div><p class="transcript">“${j.transcript}”</p>${jobCard(j)}`;$('.speak').onclick=()=>speak(`Your job with ${j.client}: ${j.task}. ${j.when}. ${j.amount}`);}
-function speak(text){const lang=$('#language').value;fetch('/api/tts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,language:lang})}).then(async r=>{if(!r.ok)throw Error();const url=URL.createObjectURL(await r.blob());new Audio(url).play()}).catch(()=>{const u=new SpeechSynthesisUtterance(text);u.lang=lang==='hi-en'?'en-IN':lang;speechSynthesis.speak(u);});}
-async function wavFrom(blob){const ctx=new AudioContext();const audio=await ctx.decodeAudioData(await blob.arrayBuffer());const frames=audio.length, channels=1, rate=audio.sampleRate, out=new ArrayBuffer(44+frames*2), view=new DataView(out);const word=(at,s)=>[...s].forEach((c,i)=>view.setUint8(at+i,c.charCodeAt(0)));word(0,'RIFF');view.setUint32(4,36+frames*2,true);word(8,'WAVE');word(12,'fmt ');view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,channels,true);view.setUint32(24,rate,true);view.setUint32(28,rate*2,true);view.setUint16(32,2,true);view.setUint16(34,16,true);word(36,'data');view.setUint32(40,frames*2,true);const mix=new Float32Array(frames);for(let c=0;c<audio.numberOfChannels;c++){const data=audio.getChannelData(c);for(let i=0;i<frames;i++)mix[i]+=data[i]/audio.numberOfChannels}for(let i=0;i<frames;i++)view.setInt16(44+i*2,Math.max(-1,Math.min(1,mix[i]))*0x7fff,true);await ctx.close();return new Blob([out],{type:'audio/wav'});}
-async function processNote(){let text=$('#note').value.trim();if(!text){$('#note').value='Kal subah 10 baje Ramesh ji ke ghar AC repair ka kaam hai, advance 500 mila.';text=$('#note').value;}const j=extract(text);showResult(j);jobs.unshift(j);jobs=jobs.slice(0,6);localStorage.setItem('kaamsathi-jobs',JSON.stringify(jobs));renderJobs();speak(`Done. I saved ${j.task} for ${j.client}. ${j.amount}`);}
-$('#process').onclick=processNote;$('#clearJobs').onclick=()=>{jobs=[];localStorage.setItem('kaamsathi-jobs','[]');renderJobs()};
-$('#recordButton').onclick=async()=>{if(recorder?.state==='recording'){recorder.stop();return;}try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});chunks=[];recorder=new MediaRecorder(stream);recorder.ondataavailable=e=>chunks.push(e.data);recorder.onstop=async()=>{clearTimeout(recordTimer);stream.getTracks().forEach(t=>t.stop());$('#recordButton').classList.remove('live');$('#recordCopy').textContent='Transcribing your note…';$('#recordStatus').textContent='Processing';try{const blob=await wavFrom(new Blob(chunks,{type:recorder.mimeType}));const r=await fetch('/api/stt',{method:'POST',headers:{'Content-Type':'audio/wav','X-File-Name':'kaamsathi-recording.wav'},body:blob});const data=await r.json();if(!r.ok)throw Error(data.error?.message||data.detail?.message||data.error||`Request failed (${r.status})`);$('#note').value=data.transcript;$('#recordCopy').textContent='Voice note ready';$('#recordStatus').textContent='Ready';processNote();}catch(e){$('#recordCopy').textContent=`Transcription failed: ${e.message}. Try a note under 25 seconds.`;$('#recordStatus').textContent='Try again';}};recorder.start();recordTimer=setTimeout(()=>{if(recorder?.state==='recording')recorder.stop()},25000);$('#recordButton').classList.add('live');$('#recordCopy').textContent='Listening… tap to stop (25 second limit)';$('#recordStatus').textContent='Recording';}catch{alert('Please allow microphone access to record a voice note.');}};
-renderJobs();
-fetch('/api/status').then(r=>r.json()).then(({gnaniConfigured})=>{if(gnaniConfigured){$('#modeLabel').textContent='Live Gnani mode';document.querySelector('.mode i').style.background='#72b54b';}}).catch(()=>{});
+import { encodeWav, toWav } from './audio.js';
+
+const $ = (sel) => document.querySelector(sel);
+const MAX_RECORD_MS = 25_000;
+const state = { provider: 'mock', live: false, filter: 'open', draft: null, recorder: null };
+
+// ---------- helpers ----------
+async function api(path, options = {}) {
+  const res = await fetch(path, options);
+  if (res.status === 204) return null;
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.error?.message || `Request failed (${res.status})`);
+    err.details = data.error?.details;
+    throw err;
+  }
+  return data;
+}
+const postJson = (path, body, method = 'POST') =>
+  api(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+const rupees = (n) => `₹${Number(n).toLocaleString('en-IN')}`;
+
+function formatWhen(job) {
+  if (!job.dueDate && !job.dueTime) return 'Time to confirm';
+  const parts = [];
+  if (job.dueDate) {
+    const d = new Date(`${job.dueDate}T00:00`);
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const diff = Math.round((d - today) / 86_400_000);
+    parts.push(diff === 0 ? 'Today' : diff === 1 ? 'Tomorrow' : d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }));
+  }
+  if (job.dueTime) {
+    const [h, m] = job.dueTime.split(':').map(Number);
+    parts.push(new Date(2000, 0, 1, h, m).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }));
+  }
+  return parts.join(' · ');
+}
+
+function paymentLabel(job) {
+  if (job.paymentStatus === 'none') return 'No payment';
+  if (job.amount == null) return job.paymentStatus === 'unknown' ? 'Payment to confirm' : job.paymentStatus === 'received' ? 'Paid' : 'To collect';
+  return job.paymentStatus === 'received' ? `${rupees(job.amount)} received`
+    : job.paymentStatus === 'pending' ? `${rupees(job.amount)} to collect` : `${rupees(job.amount)} (confirm)`;
+}
+
+let toastTimer;
+function toast(message, isError = false) {
+  const el = $('#toast');
+  el.textContent = message;
+  el.classList.toggle('error', isError);
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 4000);
+}
+
+function setStatus(text, busy = false) {
+  $('#recordStatus').textContent = text;
+  $('#recordStatus').classList.toggle('busy', busy);
+}
+
+/** Read text aloud: Gnani Timbre when live, otherwise the browser's own speech engine. */
+async function speak(text) {
+  const language = $('#language').value;
+  if (state.live) {
+    try {
+      const res = await fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, language }) });
+      if (!res.ok) throw new Error();
+      const url = URL.createObjectURL(await res.blob());
+      const audio = new Audio(url);
+      audio.onended = () => URL.revokeObjectURL(url);
+      await audio.play();
+      return;
+    } catch { /* fall through to browser speech */ }
+  }
+  if ('speechSynthesis' in window) {
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = language === 'hi-en' ? 'en-IN' : language;
+    speechSynthesis.speak(u);
+  }
+}
+
+// ---------- draft (confirm step) ----------
+const FIELDS = ['client', 'task', 'dueDate', 'dueTime', 'amount', 'paymentStatus'];
+const FIELD_NAMES = { client: 'client', task: 'work', dueDate: 'date', dueTime: 'time', paymentStatus: 'payment' };
+
+function showDraft(draft) {
+  state.draft = draft;
+  const form = $('#draftForm');
+  for (const f of FIELDS) {
+    form.elements[f].value = draft[f] ?? (f === 'paymentStatus' ? 'unknown' : '');
+    form.elements[f].classList.toggle('needs', draft.missing.includes(f));
+  }
+  $('#transcript').textContent = `“${draft.transcript}”`;
+  $('#missing').hidden = !draft.missing.length;
+  $('#missing').textContent = `Please check: ${draft.missing.map((m) => FIELD_NAMES[m]).join(', ')}`;
+  $('#formError').hidden = true;
+  $('#draftEmpty').hidden = true;
+  form.hidden = false;
+  if (window.matchMedia('(max-width: 999px)').matches) form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function clearDraft() {
+  state.draft = null;
+  $('#draftForm').hidden = true;
+  $('#draftEmpty').hidden = false;
+}
+
+async function saveDraft(event) {
+  event.preventDefault();
+  const form = event.target;
+  const body = Object.fromEntries(FIELDS.map((f) => [f, form.elements[f].value]));
+  body.transcript = state.draft?.transcript;
+  body.language = $('#language').value;
+  try {
+    const { confirmation } = await postJson('/api/jobs', body);
+    clearDraft();
+    $('#note').value = '';
+    toast(confirmation);
+    speak(confirmation);
+    state.filter = 'open';
+    await loadJobs();
+  } catch (err) {
+    const details = err.details ? Object.entries(err.details).map(([k, v]) => `${FIELD_NAMES[k] || k}: ${v}`).join('; ') : '';
+    $('#formError').textContent = details || err.message;
+    $('#formError').hidden = false;
+  }
+}
+
+async function extractTyped() {
+  const text = $('#note').value.trim();
+  if (!text) { toast('Type or record a note first.'); $('#note').focus(); return; }
+  const btn = $('#extractButton');
+  btn.disabled = true;
+  try {
+    const { draft } = await postJson('/api/extract', { text });
+    showDraft(draft);
+  } catch (err) {
+    toast(err.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// ---------- voice capture ----------
+async function transcribe(wavBlob) {
+  setStatus('Transcribing', true);
+  $('#recordCopy').textContent = 'Turning your voice into text…';
+  try {
+    const data = await api('/api/stt', { method: 'POST', headers: { 'Content-Type': 'audio/wav', 'X-File-Name': 'note.wav' }, body: wavBlob });
+    $('#note').value = data.transcript;
+    $('#recordCopy').textContent = state.live ? 'Voice note ready' : 'Sample note ready (offline demo)';
+    setStatus('Ready');
+    showDraft(data.draft);
+  } catch (err) {
+    $('#recordCopy').textContent = `Could not transcribe: ${err.message}`;
+    setStatus('Try again');
+  }
+}
+
+async function toggleRecording() {
+  if (state.recorder?.state === 'recording') { state.recorder.stop(); return; }
+  if (!navigator.mediaDevices?.getUserMedia) { toast('This browser cannot record audio. Type the note instead.', true); return; }
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch {
+    toast('Please allow microphone access, or type the note.', true);
+    return;
+  }
+  const chunks = [];
+  const recorder = new MediaRecorder(stream);
+  state.recorder = recorder;
+  const timer = setTimeout(() => recorder.state === 'recording' && recorder.stop(), MAX_RECORD_MS);
+  recorder.ondataavailable = (e) => chunks.push(e.data);
+  recorder.onstop = async () => {
+    clearTimeout(timer);
+    stream.getTracks().forEach((t) => t.stop());
+    $('#recordButton').classList.remove('live');
+    try {
+      await transcribe(await toWav(new Blob(chunks, { type: recorder.mimeType })));
+    } catch (err) {
+      $('#recordCopy').textContent = `Could not read the recording: ${err.message}`;
+      setStatus('Try again');
+    }
+  };
+  recorder.start();
+  $('#recordButton').classList.add('live');
+  $('#recordCopy').textContent = 'Listening… tap again to stop';
+  setStatus('Recording', true);
+}
+
+/** Offline demo: send a short silent WAV; the mock provider answers with a sample Hinglish note. */
+function sendSample() {
+  const length = 8000 + Math.floor(Math.random() * 4);
+  transcribe(encodeWav(new Float32Array(length), 16000));
+}
+
+// ---------- job list ----------
+function jobItem(job) {
+  const li = document.createElement('li');
+  li.className = `job${job.status === 'done' ? ' done' : ''}`;
+  li.innerHTML = `
+    <span class="when"></span><h3></h3><p class="client"></p>
+    <div class="row"><span class="chip"></span><div class="jobActions"></div></div>`;
+  li.querySelector('.when').textContent = formatWhen(job);
+  li.querySelector('h3').textContent = job.task;
+  li.querySelector('.client').textContent = job.client;
+  const chip = li.querySelector('.chip');
+  chip.textContent = paymentLabel(job);
+  chip.classList.add(job.paymentStatus);
+  const actions = li.querySelector('.jobActions');
+  const button = (label, aria, onClick) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = label; b.setAttribute('aria-label', `${aria}: ${job.task} for ${job.client}`);
+    b.onclick = onClick;
+    actions.append(b);
+  };
+  button('🔊', 'Read aloud', () => speak(`${job.task} for ${job.client}. ${formatWhen(job)}. ${paymentLabel(job)}.`));
+  if (job.status === 'open') {
+    button('Done', 'Mark done', () => updateJob(job.id, { status: 'done' }, 'Marked done'));
+  } else {
+    button('Reopen', 'Reopen', () => updateJob(job.id, { status: 'open' }, 'Reopened'));
+  }
+  button('✕', 'Delete', async () => {
+    if (!confirm(`Delete "${job.task}" for ${job.client}?`)) return;
+    await api(`/api/jobs/${job.id}`, { method: 'DELETE' }).catch((e) => toast(e.message, true));
+    loadJobs();
+  });
+  return li;
+}
+
+async function updateJob(id, changes, message) {
+  try {
+    await postJson(`/api/jobs/${id}`, changes, 'PATCH');
+    toast(message);
+    loadJobs();
+  } catch (err) { toast(err.message, true); }
+}
+
+async function loadJobs() {
+  try {
+    const { jobs, summary } = await api(`/api/jobs?status=${state.filter}`);
+    $('#jobList').replaceChildren(...jobs.map(jobItem));
+    $('#jobsEmpty').hidden = jobs.length > 0;
+    $('#statOpen').textContent = summary.open;
+    $('#statCollect').textContent = rupees(summary.toCollect);
+    $('#statReceived').textContent = rupees(summary.received);
+    document.querySelectorAll('.tab').forEach((t) => {
+      const active = t.dataset.filter === state.filter;
+      t.classList.toggle('active', active);
+      t.setAttribute('aria-selected', String(active));
+    });
+  } catch (err) {
+    toast(`Could not load jobs: ${err.message}`, true);
+  }
+}
+
+async function loadStatus() {
+  try {
+    const status = await api('/api/status');
+    Object.assign(state, { provider: status.provider, live: status.live });
+  } catch { /* keep defaults */ }
+  $('#modeLabel').textContent = state.live ? 'Live · Gnani' : 'Offline demo';
+  $('#mode').classList.toggle('live', state.live);
+  $('#sampleButton').hidden = state.live;
+}
+
+// ---------- wire up ----------
+$('#recordButton').addEventListener('click', toggleRecording);
+$('#sampleButton').addEventListener('click', sendSample);
+$('#extractButton').addEventListener('click', extractTyped);
+$('#draftForm').addEventListener('submit', saveDraft);
+$('#discardButton').addEventListener('click', clearDraft);
+document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => { state.filter = t.dataset.filter; loadJobs(); }));
+
+loadStatus();
+loadJobs();
