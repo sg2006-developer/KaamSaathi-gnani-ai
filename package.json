@@ -1,7 +1,28 @@
 {
-  "name": "kaamsathi",
-  "version": "0.1.0",
+  "name": "kaamsaathi",
+  "version": "1.0.0",
+  "description": "Voice-first work companion: turns a spoken work note into a job card using Gnani speech AI.",
   "private": true,
   "type": "module",
-  "scripts": { "dev": "node server.mjs", "start": "node server.mjs" }
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "demo": "VOICE_PROVIDER=mock SEED_DEMO_DATA=true node src/server.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "coverage": "vitest run --coverage",
+    "lint": "eslint .",
+    "screenshots": "node scripts/screenshots.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "@vitest/coverage-v8": "3.2.7",
+    "eslint": "9.39.5",
+    "globals": "17.15.1",
+    "playwright-core": "1.66.1",
+    "vitest": "3.2.7"
+  }
 }

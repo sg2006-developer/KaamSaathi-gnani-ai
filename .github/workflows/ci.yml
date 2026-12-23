@@ -1,0 +1,33 @@
+# Move this file to .github/workflows/ci.yml to enable CI
+# (needs a token with the `workflow` scope: `gh auth refresh -s workflow`).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run coverage
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t kaamsaathi:ci .
+      - name: Smoke test
+        run: |
+          docker run -d --name ks -p 3000:3000 -e VOICE_PROVIDER=mock kaamsaathi:ci
+          for i in $(seq 1 20); do curl -fs localhost:3000/healthz && exit 0; sleep 1; done
+          docker logs ks; exit 1
