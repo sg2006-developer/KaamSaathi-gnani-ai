@@ -1,0 +1,23 @@
+services:
+  kaamsaathi:
+    build: .
+    image: kaamsaathi:latest
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      # auto = Gnani when GNANI_API_KEY is set, otherwise the offline mock provider
+      VOICE_PROVIDER: ${VOICE_PROVIDER:-auto}
+      GNANI_API_KEY: ${GNANI_API_KEY:-}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      - kaamsaathi-data:/app/data
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 256M
+
+volumes:
+  kaamsaathi-data:
